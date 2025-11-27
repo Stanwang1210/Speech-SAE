@@ -1,0 +1,43 @@
+{
+  "model": {
+    "whisper": {
+      "name": "openai/whisper-base",
+      "layer_indices": [-1, -2, -3],
+      "component": "encoder"
+    },
+    "sae": {
+      "hidden_dim": 2048,
+      "sparsity_coef": 0.001,
+      "tied_weights": false
+    }
+  },
+  "data": {
+    "common_voice": {
+      "language": "en",
+      "split": "train",
+      "max_samples": null,
+      "streaming": false,
+      "sample_rate": 16000
+    },
+    "voxprofile": {
+      "features_to_infer": ["age", "gender", "emotion", "accent"],
+      "confidence_threshold": 0.7
+    }
+  },
+  "training": {
+    "batch_size": 32,
+    "learning_rate": 0.0001,
+    "num_epochs": 100,
+    "warmup_steps": 1000,
+    "save_every": 10,
+    "eval_every": 5
+  },
+  "steering": {
+    "default_strength": 1.0,
+    "max_strength": 5.0
+  },
+  "output": {
+    "checkpoint_dir": "./checkpoints",
+    "log_dir": "./logs"
+  }
+}
