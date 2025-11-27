@@ -51,13 +51,17 @@ class SparseAutoencoder(nn.Module):
         self.encoder = nn.Linear(input_dim, hidden_dim)
         
         # Decoder - optionally tied to encoder
+        # Note: When tied_weights=True, we use encoder weights transposed with a separate
+        # decoder_bias parameter. When tied_weights=False, the decoder has its own
+        # weights and bias via nn.Linear.
         if tied_weights:
             self.decoder = None  # Will use encoder weights transposed
+            # Learnable bias for tied-weight decoder
+            self.decoder_bias = nn.Parameter(torch.zeros(input_dim))
         else:
             self.decoder = nn.Linear(hidden_dim, input_dim)
-        
-        # Learnable bias for decoder
-        self.decoder_bias = nn.Parameter(torch.zeros(input_dim))
+            # Register decoder_bias as None for consistency in state_dict
+            self.register_buffer('decoder_bias', None)
         
         self._init_weights()
     

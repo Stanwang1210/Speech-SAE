@@ -10,6 +10,10 @@ from typing import Optional, Dict, List, Tuple, Union, Any, Callable
 from dataclasses import dataclass, field
 
 
+# Default hidden dimension for whisper-base model
+DEFAULT_WHISPER_HIDDEN_DIM = 512
+
+
 @dataclass
 class ExtractionConfig:
     """Configuration for feature extraction.
@@ -176,7 +180,7 @@ class WhisperFeatureExtractor(nn.Module):
         if hasattr(self.model, 'config'):
             return self.model.config.d_model
         # Fallback for different model versions
-        return 512  # Default for whisper-base
+        return DEFAULT_WHISPER_HIDDEN_DIM
     
     def forward(
         self,

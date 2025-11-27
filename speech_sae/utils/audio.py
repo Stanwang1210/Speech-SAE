@@ -4,15 +4,18 @@ This module provides common audio loading and preprocessing functions
 for working with speech data.
 """
 
-from typing import Optional, Tuple, Union
+from typing import Optional, Tuple, Union, TYPE_CHECKING
 from pathlib import Path
+
+if TYPE_CHECKING:
+    import numpy as np
 
 
 def load_audio(
     path: Union[str, Path],
     target_sr: int = 16000,
     mono: bool = True,
-) -> Tuple:
+) -> Tuple["np.ndarray", int]:
     """Load audio file and optionally resample.
     
     Args:

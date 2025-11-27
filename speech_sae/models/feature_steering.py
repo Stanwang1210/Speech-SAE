@@ -49,18 +49,19 @@ class FeatureSteering(nn.Module):
     def __init__(
         self,
         sae: Optional[nn.Module] = None,
-        feature_mappings: Optional[Dict[str, torch.Tensor]] = None,
+        feature_mappings: Optional[Dict[str, Dict[str, torch.Tensor]]] = None,
     ):
         """Initialize the Feature Steering module.
         
         Args:
             sae: Pre-trained Sparse Autoencoder.
-            feature_mappings: Dictionary mapping feature types to SAE feature indices.
+            feature_mappings: Dictionary mapping feature types to dicts containing
+                'indices' and 'weights' tensors.
         """
         super().__init__()
         
         self.sae = sae
-        self._feature_mappings: Dict[str, torch.Tensor] = feature_mappings or {}
+        self._feature_mappings: Dict[str, Dict[str, torch.Tensor]] = feature_mappings or {}
         self._steering_vectors: Dict[str, torch.Tensor] = {}
     
     def register_feature_mapping(
