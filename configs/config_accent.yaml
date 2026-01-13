@@ -1,0 +1,10 @@
+data_dir: /data/shihheng/stan
+load_data_dir: data
+processor_type: accent
+audio_suffix: 
+  - .wav
+
+attributes: 
+  - accent
+  - spk
+  - gender
