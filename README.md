@@ -5,6 +5,6 @@ This project is on the interpretability of ASR systems (like Whisper). We aim to
 
 # Preprocess Data
 ```
-cd /data2/shihheng/Speech-SAE
+cd Speech-SAE
 python -m data_utils.preprocess --data_config <path/to/config.yaml>
 ```
