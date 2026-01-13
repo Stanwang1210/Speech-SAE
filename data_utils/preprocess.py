@@ -25,6 +25,8 @@ def preprocess(args):
 
     logger.info("Process raw data successfully!")
     logger.info(f"Processed data is saved in {processor.load_data_dir}")
+    logger.info(f'Processed attributes: {processor.attributes}')
+    logger.info("Finished preprocessing.")
 
     
 

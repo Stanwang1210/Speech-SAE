@@ -52,16 +52,19 @@ class AccentDataProcessor(BaseDataProcessor):
             for wav_file in wav_files:
                 index = f"{spk}_{Path(wav_file).stem}"
                 f_wav.write(f"{index} {os.path.abspath(wav_file)}\n")
-                f_index.write(f"{index} {spk}\n")
+                f_index.write(f"{index} {index}\n")
 
                 # Load attributes if any
                 for attr in self.attributes:
-                    if attr == "speaker":
+                    if attr == "spk":
                         attr_value = spk
-                    if attr == "gender":
+                    elif attr == "gender":
                         attr_value = spk[1]
-                    if attr == "accent":
+                    elif attr == "accent":
                         attr_value = spk.split("_")[2]
+                    else:
+                        continue
+                        
                     f_attr[attr].write(f"{index} {attr_value}\n")
                     
             f_wav.close()
