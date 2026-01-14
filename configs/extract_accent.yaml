@@ -1,0 +1,14 @@
+data_dir: data
+output_dir: data
+feature_dir: codec
+
+attributes: 
+  - accent
+  - spk
+  - gender
+
+codec_lists:
+- encodec_24k_6bps
+
+batch_size: 16
+

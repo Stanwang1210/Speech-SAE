@@ -8,8 +8,9 @@ from zoneinfo import ZoneInfo
 
 def setup_logger(log_dir: str = "logs", log_file: str = "preprocess.log", level=logging.INFO):
     log_dir = Path(log_dir) / 'logs'
+    base, ext = os.path.splitext(log_file)
     os.makedirs(log_dir, exist_ok=True)
-    logger = logging.getLogger("preprocess")
+    logger = logging.getLogger(f"{base}")
     logger.setLevel(level)
 
     try:
@@ -21,7 +22,6 @@ def setup_logger(log_dir: str = "logs", log_file: str = "preprocess.log", level=
     if tz is not None:
         fmt.converter = lambda *args: datetime.datetime.now(tz).timetuple()
 
-    base, ext = os.path.splitext(log_file)
     now = datetime.datetime.now(tz) if tz is not None else datetime.datetime.now()
     ts = now.strftime("%Y%m%d_%H%M%S")
     logfile_name = f"{base}_{ts}{ext}"
@@ -37,7 +37,7 @@ def setup_logger(log_dir: str = "logs", log_file: str = "preprocess.log", level=
     fh = FileHandler(log_path, mode='a', encoding='utf-8')
     fh.setFormatter(fmt)
 
-    latest_log_path = os.path.join(str(log_dir), "preprocess.log")
+    latest_log_path = os.path.join(str(log_dir), f"{base}.log")
     latest_fh = FileHandler(latest_log_path, mode='w', encoding='utf-8')
     latest_fh.setFormatter(fmt)
     
