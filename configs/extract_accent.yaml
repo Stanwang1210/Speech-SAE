@@ -10,5 +10,5 @@ attributes:
 codec_lists:
 - encodec_24k_6bps
 
-batch_size: 16
+batch_size: 32
 

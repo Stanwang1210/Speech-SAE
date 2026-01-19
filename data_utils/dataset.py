@@ -5,6 +5,7 @@ from pathlib import Path
 from torch.utils.data import Dataset
 import torchaudio
 
+
 class BaseDataset(Dataset):
 
     def __init__(
@@ -57,7 +58,7 @@ class BaseDataset(Dataset):
             "wav_path": wav_path,
             "attributes": attrs,
         }
-        
+
     def collate_fn(self, batch):
         # batch: list of dicts from __getitem__
         data_list = []
@@ -69,6 +70,6 @@ class BaseDataset(Dataset):
             for attr in self.attributes:
                 attrs[attr].append(item["attributes"][attr])
             arr, sr = torchaudio.load(item["wav_path"])  # (1, N)
-            data_list.append({'audio': {'array': arr.numpy()[-1], 'sampling_rate': sr}})
+            data_list.append({"audio": {"array": arr.numpy()[-1], "sampling_rate": sr}})
 
         return ids, data_list, attrs

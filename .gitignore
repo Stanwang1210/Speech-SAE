@@ -1,3 +1,7 @@
 data
 logs
 SAE_DATA
+*examples*
+.vscode
+Codec-SUPERB
+*/__pycache__

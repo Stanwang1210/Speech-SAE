@@ -37,7 +37,7 @@ def setup_logger(log_dir: str = "logs", log_file: str = "preprocess.log", level=
     fh = FileHandler(log_path, mode='a', encoding='utf-8')
     fh.setFormatter(fmt)
 
-    latest_log_path = os.path.join(str(log_dir), f"{base}.log")
+    latest_log_path = os.path.join(str(log_dir), f"{base}_latest.log")
     latest_fh = FileHandler(latest_log_path, mode='w', encoding='utf-8')
     latest_fh.setFormatter(fmt)
     

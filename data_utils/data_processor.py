@@ -34,24 +34,24 @@ class AccentDataProcessor(BaseDataProcessor):
 
     def load_data(self):
 
-        spks = os.listdir(self.data_dir)
+        spks = sorted(os.listdir(self.data_dir))
 
-        f_wav = open(Path(self.output_dir) /  "wav", "w")
+        f_wav = open(Path(self.output_dir) / "wav", "w")
         f_index = open(Path(self.output_dir) / "index", "w")
         f_attr = {}
         for attr in self.attributes:
             f_attr[attr] = open(Path(self.output_dir) / f"attr_{attr}", "w")
-            
+
         for spk in spks:
             spk_dir = Path(self.data_dir) / spk
-            wav_files, index= [], []
+            wav_files, index = [], []
 
             for suffix in self.audio_suffixs:
                 wav_files.extend(glob.glob(str(spk_dir / "wav" / f"*{suffix}")))
-            
+
             wav_files = sorted(wav_files)
             indexs = [f"{spk}_{Path(wav_file).stem}" for wav_file in wav_files]
-                
+
             for index, wav_file in zip(indexs, wav_files):
                 f_wav.write(f"{index} {os.path.abspath(wav_file)}\n")
                 f_index.write(f"{index} {index}\n")
