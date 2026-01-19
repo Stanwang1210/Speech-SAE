@@ -8,3 +8,14 @@ This project is on the interpretability of ASR systems (like Whisper). We aim to
 cd Speech-SAE
 python -m data_utils.preprocess --data_config <path/to/config.yaml>
 ```
+
+# Extract feature
+```
+CUDA_VISIBLE_DEVICES=0 python -m data_utils.feauture_extracter \
+    --data_config <path/to/config.yaml>
+```
+
+# Run the whole pipeline
+```
+bash run.sh
+```
