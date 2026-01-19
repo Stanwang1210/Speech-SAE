@@ -27,7 +27,7 @@ def setup_logger(log_dir: str = "logs", log_file: str = "preprocess.log", level=
     logfile_name = f"{base}_{ts}{ext}"
     log_path = os.path.join(log_dir, logfile_name)
 
-    # 移除舊 handlers（避免重複輸出）
+    # Clear existing handlers
     if logger.handlers:
         for h in logger.handlers[:]:
             logger.removeHandler(h)

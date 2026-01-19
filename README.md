@@ -2,6 +2,13 @@
 
 This project is on the interpretability of ASR systems (like Whisper). We aim to localize speech features such as age, gender, and accent in ASR systems. Novel mechanistic interpretability tools like sparse autoencoders will be used. Then, we aim to steer those features. 
 
+# Install
+```
+cd Speech-SAE
+git clone https://github.com/voidful/Codec-SUPERB.git
+cd Codec-SUPERB
+pip install -e .
+```
 
 # Preprocess Data
 ```
