@@ -5,6 +5,8 @@ This project is on the interpretability of ASR systems (like Whisper). We aim to
 # Install
 ```
 cd Speech-SAE
+pip install -r requirements.txt
+
 git clone https://github.com/voidful/Codec-SUPERB.git
 cd Codec-SUPERB
 pip install -e .
