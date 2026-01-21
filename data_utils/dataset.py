@@ -4,6 +4,8 @@ from pathlib import Path
 
 from torch.utils.data import Dataset
 import torchaudio
+import numpy as np
+import torch
 
 
 class BaseDataset(Dataset):
@@ -73,3 +75,64 @@ class BaseDataset(Dataset):
             data_list.append({"audio": {"array": arr.numpy()[-1], "sampling_rate": sr}})
 
         return ids, data_list, attrs
+
+
+class AccentSAEDataset(BaseDataset):
+    def __init__(
+        self,
+        data_dir: str,
+        codec_model,
+        load_feature_from_unit_fn,
+        attributes: List[str] = None,
+        codec_name: str = "encodec_24k_6bps",
+        **kwargs,
+    ):
+        super().__init__(data_dir, attributes, **kwargs)
+        self.codec_name = codec_name
+        self.codec_model = codec_model
+        self.load_feature_from_unit_fn = load_feature_from_unit_fn
+        with open(os.path.join(self.data_dir, f"codec_{codec_name}"), "r") as f_codec:
+            codec_lines = f_codec.readlines()
+            self.codec_paths = {}
+            for line in codec_lines:
+                index, codec_path = line.strip().split()
+                self.codec_paths[index] = codec_path
+
+    def __getitem__(self, idx):
+        index = self.index[idx]
+        codec_path = self.codec_paths[index]
+        attrs = (
+            {attr: self.attr_values[attr][index] for attr in self.attributes}
+            if self.attributes
+            else {}
+        )
+
+        return {
+            "index": index,
+            "codec_path": codec_path,
+            "attributes": attrs,
+        }
+
+    def collate_fn(self, batch):
+        ids = []
+        attrs = {attr: [] for attr in self.attributes} if self.attributes else {}
+
+        embs = []
+
+        for item in batch:
+            ids.append(item["index"])
+            for attr in self.attributes:
+                attrs[attr].append(item["attributes"][attr])
+            code = torch.load(item["codec_path"])  # (1, CODEBOOK_SIZE, T)
+            emb = self.load_feature_from_unit_fn(
+                self.codec_model, code.to(self.codec_model.device)
+            )
+
+            # TODO: average pooling over time for now
+            # Add some other pooling methods later
+            embs.append(torch.mean(emb, dim=1))  # (1, D) average over time
+
+        # Concat into batch tensor: (B, D)
+        batch_emb = torch.cat(embs, dim=0)
+
+        return ids, batch_emb, attrs

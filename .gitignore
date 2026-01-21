@@ -5,3 +5,4 @@ SAE_DATA
 .vscode
 Codec-SUPERB
 */__pycache__
+sparse_autoencoder
