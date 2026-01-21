@@ -18,9 +18,15 @@ cd Speech-SAE
 python -m data_utils.preprocess --data_config <path/to/config.yaml>
 ```
 
-## Extract feature
+## Extract waveform to code
 ```
 CUDA_VISIBLE_DEVICES=0 python -m data_utils.feauture_extracter \
+    --data_config <path/to/config.yaml>
+```
+
+## Load extract code into embedding
+```
+CUDA_VISIBLE_DEVICES=0 python -m data_utils.load_feature \
     --data_config <path/to/config.yaml>
 ```
 
