@@ -1,5 +1,5 @@
-data_dir: /data2/shihheng/Speech-SAE/SAE_DATA/stan
-output_dir: data
+data_dir: /data2/shihheng/Speech-SAE/SAE_DATA
+output_dir: data/rule_based
 processor_type: accent
 audio_suffix: 
   - .wav
@@ -8,5 +8,10 @@ attributes:
   - accent
   - spk
   - gender
+
+splits:
+  - train
+  - validation
+  - test
 
 

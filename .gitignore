@@ -1,4 +1,5 @@
 data
+data_old
 logs
 SAE_DATA
 *examples*
@@ -6,4 +7,5 @@ SAE_DATA
 Codec-SUPERB
 */__pycache__
 sparse_autoencoder
-exp
+*exp*
+wandb

@@ -1,0 +1,9 @@
+data_dir: /data/shihheng/datasets/librispeech
+output_dir: data/librispeech
+feature_dir: codec
+dataset_type: librispeech
+codec_lists:
+- encodec_24k_6bps
+
+batch_size: 36
+

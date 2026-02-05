@@ -3,11 +3,13 @@ import argparse
 from pathlib import Path
 
 import yaml
-from data_utils.data_processor import AccentDataProcessor
+from data_utils.data_processor import *
 from utils.logger import setup_logger
 
 PROCESSOR = {
     "accent": AccentDataProcessor,
+    "librispeech": LibriSpeechDataProcessor,
+    "voxprofile": VoxProfileAccentDataProcessor,
     # Additional datasets can be added here
 }
 
@@ -36,7 +38,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--data_config",
         type=Path,
-        default="configs/config_accent.yaml",
+        default="configs/data_config_accent.yaml",
         help="Config file for input audio files",
     )
 

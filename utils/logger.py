@@ -4,7 +4,7 @@ import datetime
 from pathlib import Path
 from logging import FileHandler
 from zoneinfo import ZoneInfo
-
+import matplotlib.pyplot as plt
 
 def setup_logger(log_dir: str = "logs", log_file: str = "preprocess.log", level=logging.INFO):
     log_dir = Path(log_dir) / 'logs'
@@ -44,5 +44,56 @@ def setup_logger(log_dir: str = "logs", log_file: str = "preprocess.log", level=
     logger.addHandler(sh)
     logger.addHandler(fh)
     logger.addHandler(latest_fh)
-    
+    setup_exception_hook(logger)
     return logger
+
+def setup_exception_hook(logger: logging.Logger):
+    """Log unhandled exceptions to the configured logger."""
+    import sys
+
+    def _log_unhandled(exc_type, exc, tb):
+        logger.error("Unhandled exception", exc_info=(exc_type, exc, tb))
+
+    sys.excepthook = _log_unhandled
+    
+class CurveLogger:
+
+    def __init__(self, expdir):
+        self.expdir = expdir
+        os.makedirs(self.expdir, exist_ok=True)
+        self.record_dict = {}
+        self.register_key = set()
+
+    def register(self, key):
+        self.register_key.add(key)
+        self.record_dict[key] = []
+
+    def get_xlabel(self, key):
+
+        if "train" in key:
+            return "Steps"
+        elif "valid" in key:
+            return "Epochs"
+        else:
+            return "Steps"
+
+    def get_ylabel(self, key):
+
+        return "_".join(key.split("_")[1:])
+
+    def logkv(self, key, value):
+
+        if key not in self.register_key:
+            self.register(key)
+        self.record_dict[key].append(value)
+
+    def draw(self):
+        for key in self.register_key:
+            plt.plot(self.record_dict[key], label=key)
+            plt.xlabel(self.get_xlabel(key))
+            plt.ylabel(key)
+            plt.title(f"{key}")
+            plt.grid()
+            plt.savefig(self.expdir / f"{key}.png")
+            plt.clf()
+            plt.cla()

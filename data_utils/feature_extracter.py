@@ -14,78 +14,107 @@ from torch.utils.data import DataLoader
 from SoundCodec import codec
 from SoundCodec.base_codec.general import save_audio
 
-from data_utils.dataset import BaseDataset
+from data_utils.dataset import BaseDataset, LibriSpeechDataset
 from data_utils.load_feature import load_feature_from_unit_fn
 from utils.logger import setup_logger
 
+DATASET_TYPE = {
+    "librispeech": LibriSpeechDataset,
+    "default": BaseDataset,
+}
+SPLITS = ["train", "validation", "test"]  # This should be aligned in data processor
 
+
+@torch.no_grad()
 def main(args):
 
     config = yaml.safe_load(open(args.data_config, "r"))
     data_dir = config.get("data_dir", "data")
     output_dir = config.get("output_dir", "data")
     feature_dir = config.get("feature_dir", "codec")
-    attributes = config.get("attributes", [])
     codec_lists = config.get("codec_lists", [])
+    dataset_type = config.get("dataset_type", "default")
     batch_size = config.get("batch_size", 1)
-    save_workers = config.get("save_workers", 32)
 
-    logger = setup_logger(log_dir=data_dir, log_file="extract_feature.log")
+    logger = setup_logger(log_dir=output_dir, log_file="extract_feature.log")
 
     logger.info(f"Data config file: {args.data_config}")
     logger.info(f"Loaded config: {config}")
 
-    dataset = BaseDataset(
-        data_dir=data_dir,
-        attributes=attributes,
-    )
+    DATASET_CLASS = DATASET_TYPE.get(dataset_type, BaseDataset)
 
-    logger.info(f"Dataset size: {len(dataset)}")
+    datasets = {
+        split: DATASET_CLASS(
+            data_dir=Path(data_dir) / split,
+            split=split,
+        )
+        for split in SPLITS
+    }
 
-    data_loader = DataLoader(
-        dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=8,
-        pin_memory=False,
-        collate_fn=dataset.collate_fn,
-    )
+    data_loaders = {
+        split: DataLoader(
+            datasets[split],
+            batch_size=batch_size,
+            shuffle=False,
+            num_workers=32,
+            pin_memory=False,
+            collate_fn=datasets[split].collate_fn,
+        )
+        for split in SPLITS
+    }
 
-    executor = ThreadPoolExecutor(max_workers=save_workers)
+    executor = ThreadPoolExecutor(max_workers=32)
     futures = []
 
     for codec_name in codec_lists:
         logger.info(f"Extracted features for codec: {codec_name}")
-        f_codec = open(os.path.join(output_dir, f"codec_{codec_name}"), "w")
-
         model = codec.load_codec(codec_name)
-        save_dir = Path(output_dir) / feature_dir / codec_name
-        os.makedirs(save_dir, exist_ok=True)
 
-        for ids, data_list, attr in tqdm(data_loader):
+        for split, data_loader in data_loaders.items():
+            save_dir = Path(output_dir) / split / feature_dir / codec_name
+            os.makedirs(save_dir, exist_ok=True)
+            f_codec = open(os.path.join(output_dir, split, f"codec_{codec_name}"), "w")
+            data_loader.dataset.set_sample_rate(model.sampling_rate)
 
-            batch_extracted = model.batch_extract_unit(data_list).to_dict()
+            logger.info(
+                f"{split.capitalize()} Dataset size: {len(data_loader.dataset)}"
+            )
+            logger.info(
+                f"Set sample rate to {data_loader.dataset.target_sample_rate} for {split} dataset."
+            )
 
-            for id, stuff_for_synth in zip(ids, batch_extracted["stuff_for_synth"]):
-                f_codec.write(f"{id} {str(save_dir / f'{id}.pt')}\n")
-                original_shape = int(
-                    np.ceil(
-                        stuff_for_synth[1]
-                        * model.model.frame_rate
-                        // model.model.sample_rate
+            for ids, data_list in tqdm(data_loader):
+                batch_extracted = model.batch_extract_unit(data_list).to_dict()
+                original_shapes, units = [], []
+                for id, stuff_for_synth in zip(ids, batch_extracted["stuff_for_synth"]):
+                    f_codec.write(f"{id} {str(save_dir / f'{id}.pt')}\n")
+
+                    original_shape = int(
+                        np.ceil(
+                            stuff_for_synth[1]
+                            * model.model.frame_rate
+                            // model.model.sample_rate
+                        )
                     )
-                )
-                save_code = (
-                    stuff_for_synth[0][0][0][:, :, :original_shape].detach().cpu()
-                )
-                futures.append(
-                    executor.submit(torch.save, save_code, save_dir / f"{id}.pt")
-                )
+                    original_shapes.append(original_shape)
+                    units.append(stuff_for_synth[0][0][0])
 
-        f_codec.close()
-    for future in futures:
-        future.result()
-    executor.shutdown(wait=True)
+                features = load_feature_from_unit_fn(codec_name)(
+                    model, torch.cat(units)
+                )
+                for id, original_shape, feature in zip(ids, original_shapes, features):
+                    futures.append(
+                        executor.submit(
+                            torch.save,
+                            feature[:original_shape, :].mean(dim=0).cpu(),
+                            save_dir / f"{id}.pt",
+                        )
+                    )
+
+            f_codec.close()
+        for future in futures:
+            future.result()
+        executor.shutdown(wait=True)
     logger.info("Finished feature extraction.")
 
 
@@ -169,11 +198,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--data_config",
         type=Path,
-        default="configs/extract_accent.yaml",
+        default="configs/extract_voxprofile.yaml",
         help="Config file for input audio files",
     )
     args = parser.parse_args()
 
-    # main(args)
+    main(args)
 
-    test_load_feature(args)
+    # test_load_feature(args)

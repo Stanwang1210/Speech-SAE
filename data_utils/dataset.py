@@ -1,6 +1,10 @@
 import os
 from typing import List
 from pathlib import Path
+import io
+import soundfile as sf
+import multiprocessing as mp
+from tqdm import tqdm
 
 from torch.utils.data import Dataset
 import torchaudio
@@ -13,17 +17,13 @@ class BaseDataset(Dataset):
     def __init__(
         self,
         data_dir: str,
-        attributes: List[str] = None,
+        max_len_in_second=30,
         **kwargs,
     ):
         self.data_dir = data_dir
-        self.attributes = attributes  # List of attribute names to load
-
+        self.max_len_in_second = max_len_in_second
         self.index = []
         self.wav_paths = {}
-        self.attr_values = (
-            {attr: {} for attr in self.attributes} if self.attributes else {}
-        )
 
         with open(os.path.join(self.data_dir, "index"), "r") as f_index:
             index_lines = f_index.readlines()
@@ -36,103 +36,197 @@ class BaseDataset(Dataset):
                 index, wav_path = line.strip().split()
                 self.wav_paths[index] = wav_path
 
-        for attr in self.attributes:
-            with open(os.path.join(self.data_dir, f"attr_{attr}"), "r") as f_attr:
-                attr_lines = f_attr.readlines()
-                for line in attr_lines:
-                    index, attr_value = line.strip().split()
-                    self.attr_values[attr][index] = attr_value
-
     def __len__(self):
         return len(self.index)
 
     def __getitem__(self, idx):
         index = self.index[idx]
         wav_path = self.wav_paths[index]
-        attrs = (
-            {attr: self.attr_values[attr][index] for attr in self.attributes}
-            if self.attributes
-            else {}
-        )
 
         return {
             "index": index,
             "wav_path": wav_path,
-            "attributes": attrs,
         }
+
+    def set_sample_rate(self, sample_rate: int):
+        self.target_sample_rate = sample_rate
 
     def collate_fn(self, batch):
         # batch: list of dicts from __getitem__
         data_list = []
         ids = []
-        attrs = {attr: [] for attr in self.attributes} if self.attributes else {}
 
         for item in batch:
             ids.append(item["index"])
-            for attr in self.attributes:
-                attrs[attr].append(item["attributes"][attr])
-            arr, sr = torchaudio.load(item["wav_path"])  # (1, N)
-            data_list.append({"audio": {"array": arr.numpy()[-1], "sampling_rate": sr}})
+            wav_t, sr = torchaudio.load(item["wav_path"])  # (1, N)
+            if sr != self.target_sample_rate:
+                if wav_t.dim() == 1:
+                    wav_t = wav_t.unsqueeze(0)  # [1, T]
+                resampler = torchaudio.transforms.Resample(sr, self.target_sample_rate)
+                wav_t = resampler(wav_t).numpy()
+                sr = self.target_sample_rate
+            data_list.append(
+                {
+                    "audio": {
+                        "array": wav_t[-1, : self.max_len_in_second * sr],
+                        "sampling_rate": sr,
+                    }
+                }
+            )
 
-        return ids, data_list, attrs
+        return ids, data_list
 
 
-class AccentSAEDataset(BaseDataset):
+class LibriSpeechDataset(BaseDataset):
+
     def __init__(
         self,
         data_dir: str,
-        codec_model,
-        load_feature_from_unit_fn,
-        attributes: List[str] = None,
-        codec_name: str = "encodec_24k_6bps",
+        split: str = "train",
+        target_sample_rate: int = 24000,
         **kwargs,
     ):
-        super().__init__(data_dir, attributes, **kwargs)
+
+        from datasets import load_dataset, interleave_datasets, Audio
+
+        self.data_dir = data_dir
+        self.split = split
+        self.target_sample_rate = target_sample_rate
+        datasets = []
+        if split == "train":
+            self.splits = ["train.clean.100", "train.clean.360", "train.other.500"]
+        elif split == "validation":
+            self.splits = ["validation.clean", "validation.other"]
+        elif split == "test":
+            self.splits = ["test.clean", "test.other"]
+
+        else:
+            self.splits = [split]
+
+        for s in self.splits:
+            ds = load_dataset(
+                "openslr/librispeech_asr",
+                "all",
+                cache_dir=self.data_dir,
+                split=s,
+                streaming=False,
+            )
+            ds = ds.remove_columns(["file", "chapter_id", "text"])
+            ds = ds.cast_column("audio", Audio(decode=False))
+            datasets.append(ds)
+
+        self.dataset = interleave_datasets(
+            datasets,
+            stopping_strategy="all_exhausted",
+        )
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, idx):
+
+        return self.dataset[idx]
+
+    def set_sample_rate(self, sample_rate: int):
+        self.target_sample_rate = sample_rate
+
+    def collate_fn(self, batch):
+
+        ids, data_list, attrs = [], [], {"spk": []}
+        for item in batch:
+            wav, sr = sf.read(io.BytesIO(item["audio"]["bytes"]))
+            wav = wav.astype("float32")
+            if sr != self.target_sample_rate:
+                wav_t = torch.from_numpy(wav)
+                if wav_t.dim() == 1:
+                    wav_t = wav_t.unsqueeze(0)  # [1, T]
+                resampler = torchaudio.transforms.Resample(sr, self.target_sample_rate)
+                wav_t = resampler(wav_t)
+                wav_t = wav_t.squeeze(0).numpy()
+                sr = self.target_sample_rate
+            data_list.append({"audio": {"array": wav_t, "sampling_rate": sr}})
+            ids.append(item["id"])
+            attrs["spk"].append(item["speaker_id"])
+        return ids, data_list, attrs
+
+
+class SAEDataset(Dataset):
+    def __init__(
+        self,
+        data_dir: str,
+        codec_name: str = "encodec_24k_6bps",
+        logger=None,
+        **kwargs,
+    ):
         self.codec_name = codec_name
-        self.codec_model = codec_model
-        self.load_feature_from_unit_fn = load_feature_from_unit_fn
-        with open(os.path.join(self.data_dir, f"codec_{codec_name}"), "r") as f_codec:
+        self.logger = logger
+        self.data_dir = data_dir
+        codec_file = os.path.join(self.data_dir, f"codec_{codec_name}")
+        self.logger.info(f"Loading codec embedding from {codec_file }")
+
+        with open(codec_file, "r") as f_codec:
             codec_lines = f_codec.readlines()
-            self.codec_paths = {}
+            self.codec_paths, self.index = {}, []
             for line in codec_lines:
                 index, codec_path = line.strip().split()
                 self.codec_paths[index] = codec_path
+                self.index.append(index)
+
+    def __len__(self):
+        return len(self.index)
 
     def __getitem__(self, idx):
         index = self.index[idx]
         codec_path = self.codec_paths[index]
-        attrs = (
-            {attr: self.attr_values[attr][index] for attr in self.attributes}
-            if self.attributes
-            else {}
-        )
 
         return {
             "index": index,
             "codec_path": codec_path,
-            "attributes": attrs,
         }
 
     def collate_fn(self, batch):
-        ids = []
-        attrs = {attr: [] for attr in self.attributes} if self.attributes else {}
-
         embs = []
-
         for item in batch:
-            ids.append(item["index"])
-            for attr in self.attributes:
-                attrs[attr].append(item["attributes"][attr])
-            code = torch.load(item["codec_path"])  # (1, CODEBOOK_SIZE, T)
-            emb = self.load_feature_from_unit_fn(
-                self.codec_model, code.to(self.codec_model.device)
-            )
-
-            # TODO: average pooling over time for now
-            # Add some other pooling methods later
-            embs.append(torch.mean(emb, dim=1))  # (1, D) average over time
+            emb = torch.load(item["codec_path"])  # (1, CODEBOOK_SIZE, T)
+            if emb.dim() == 1:
+                emb = emb.unsqueeze(0)
+            embs.append(emb)  # (1, D) average over time
 
         # Concat into batch tensor: (B, D)
         batch_emb = torch.cat(embs, dim=0)
 
-        return ids, batch_emb, attrs
+        return batch_emb
+
+
+def download_commonaccent():
+    from datasets import load_dataset
+
+    ds = load_dataset(
+        "DTU54DL/common-accent",
+        cache_dir="/data/shihheng/datasets/common_accent",
+        num_proc=32,
+    )
+    train_accent = ds["train"].unique("accent")
+    test_accent = ds["test"].unique("accent")
+
+    train_accent_filtered = ds["train"].filter(lambda x: "eng" in x["accent"].lower())
+    test_accent_filtered = ds["test"].filter(lambda x: "eng" in x["accent"].lower())
+    print("Train accents:", train_accent_filtered.unique("accent"))
+    print("Test accents:", test_accent_filtered.unique("accent"))
+
+
+def download_librispeech():
+
+    from datasets import load_dataset
+
+    load_dataset(
+        "openslr/librispeech_asr",
+        "all",
+        cache_dir="/data/shihheng/datasets/librispeech",
+        num_proc=32,
+    )
+
+
+if __name__ == "__main__":
+    # download_librispeech()
+    download_commonaccent()

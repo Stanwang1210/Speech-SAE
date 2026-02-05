@@ -1,0 +1,12 @@
+data_dir: /data/shihheng/datasets/librispeech
+output_dir: data/librispeech
+processor_type: librispeech
+audio_suffix: 
+  - .wav
+
+attributes: 
+  - accent
+  - spk
+  - gender
+
+

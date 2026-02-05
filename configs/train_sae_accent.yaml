@@ -1,13 +1,7 @@
-data_dir: data
-exp_dir: exp
-log_dir: test_exp
-
-attributes: 
-  - accent
-  - spk
-  - gender
-
-codec_name: encodec_24k_6bps
-
-batch_size: 32
-
+batch_size: 1024
+auxk: 256
+epoch: 50
+lr: 1e-5
+eps: 6.25e-10
+clip_grad: null
+dead_toks_threshold: 10000000
