@@ -20,7 +20,7 @@ python -m data_utils.preprocess --data_config <path/to/config.yaml>
 
 ## Extract waveform to code
 ```
-CUDA_VISIBLE_DEVICES=0 python -m data_utils.feauture_extracter \
+CUDA_VISIBLE_DEVICES=0 python -m data_utils.feature_extracter \
     --data_config <path/to/config.yaml>
 ```
 
@@ -33,4 +33,8 @@ CUDA_VISIBLE_DEVICES=0 python -m data_utils.load_feature \
 ## Run the whole pipeline
 ```
 bash run.sh
+```
+## Run the SAE training
+```
+bash run_train_sae.sh
 ```
