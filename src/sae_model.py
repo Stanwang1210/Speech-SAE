@@ -174,7 +174,21 @@ class FastAutoencoder(nn.Module):
             "auxk_inds": auxk_inds,
             "auxk_vals": auxk_vals,
         }
+    def inference(self, x):
+        pre_bias = self.pre_bias
 
+        x = x - pre_bias
+        latents_pre_act = F.linear(x, self.encoder.weight, self.latent_bias)
+
+        inds, vals = sharded_topk(
+            latents_pre_act,
+            k=self.k,
+            capacity_factor=None,
+        )
+
+
+        return inds, vals 
+    
     def decode_sparse(self, inds, vals):
         recons = TritonDecoderAutograd.apply(inds, vals, self.decoder.weight)
 

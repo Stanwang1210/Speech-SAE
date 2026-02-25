@@ -1,0 +1,24 @@
+data_dir: /data2/shihheng/Speech-SAE/SAE_DATA/arts-eval
+output_dir: data/voxprofile_other
+processor_type: voxprofile
+
+attributes: 
+  - accent
+  - spk
+  - gender
+
+select_accents:
+  - "North America"
+  - "Germanic"
+  - "Romance Slavic" 
+  - "Semitic"
+  - "Oceania"
+  - "South Africa"
+  - "East Asia"
+  - "Southeast Asia"
+  - "South Asia"
+  - "Other"
+
+
+
+

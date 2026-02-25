@@ -7,7 +7,7 @@ from tqdm import tqdm
 from torch.utils.data import DataLoader
 from SoundCodec import codec
 
-from data_utils.dataset import AccentSAEDataset
+from data_utils.dataset import BaseDataset
 
 from utils.logger import setup_logger
 
@@ -15,11 +15,25 @@ from utils.logger import setup_logger
 def load_feature_from_unit_fn(codec_name):
     if codec_name.startswith("encodec"):
         return encodec_load_feature_from_unit
+    elif codec_name == "mimi":
+        return mimi_load_feature_from_unit
+    elif codec_name.startswith("dac"):
+        return dac_load_feature_from_unit
+    elif codec_name.startswith("speech_tokenizer"):
+        return speech_tokenizer_load_feature_from_unit
     else:
         raise NotImplementedError(
             f"load_feature_from_unit not implemented for codec: {codec_name}"
         )
 
+@torch.no_grad()
+def mimi_load_feature_from_unit(codec_model, units):
+    """Load features from extracted unit using the codec model."""
+    
+    assert units.shape[1] == codec_model.model.config.num_codebooks
+    feature = codec_model.model.quantizer.decode(units)
+    feature = feature.transpose(1, 2)  # [B, T, D]
+    return feature  # [B, T, D]
 
 @torch.no_grad()
 def encodec_load_feature_from_unit(codec_model, units):
@@ -32,6 +46,23 @@ def encodec_load_feature_from_unit(codec_model, units):
         units.shape[0] == n_q
     ), f"Expected units.shape[0]: {n_q}, but got {units.shape[0]}"
     feature = codec_model.model.quantizer.decode(units).transpose(1, 2)
+    return feature  # [B, T, D]
+
+@torch.no_grad()
+def speech_tokenizer_load_feature_from_unit(codec_model, units):
+    """Load features from extracted unit using the codec model."""
+
+    units = units.transpose(0, 1)  # [n_q, B, T]
+    feature = codec_model.model.quantizer.decode(units).transpose(1, 2)
+    return feature  # [B, T, D]
+
+@torch.no_grad()
+def dac_load_feature_from_unit(codec_model, units):
+    """Load features from extracted unit using the codec model."""
+
+    units = units.transpose(1,2)  # [B, n_q, T]
+    assert units.shape[1] == codec_model.model.n_codebooks, f"Expected units.shape[1]: {codec_model.model.n_codebooks}, but got {units.shape[1]}"
+    feature = codec_model.model.quantizer.from_codes(units)[0].transpose(1, 2) # 0 is with length of 1024 (has out proj), 1 is length with 256
     return feature  # [B, T, D]
 
 
@@ -52,7 +83,7 @@ def main(args):
 
     codec_model = codec.load_codec(codec_name)
 
-    dataset = AccentSAEDataset(
+    dataset = BaseDataset(
         data_dir=data_dir,
         attributes=attributes,
         codec_name=codec_name,

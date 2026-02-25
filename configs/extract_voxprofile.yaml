@@ -2,8 +2,8 @@ data_dir: data/voxprofile
 output_dir: data/voxprofile
 feature_dir: codec
 dataset_type: default
-codec_lists:
-- encodec_24k_6bps
+codec_lists: 
+- encodec_24k_1_5bps
 
 batch_size: 32
 

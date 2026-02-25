@@ -92,6 +92,7 @@ class CurveLogger:
             plt.plot(self.record_dict[key], label=key)
             plt.xlabel(self.get_xlabel(key))
             plt.ylabel(key)
+            plt.ylim((0, 0.5))
             plt.title(f"{key}")
             plt.grid()
             plt.savefig(self.expdir / f"{key}.png")

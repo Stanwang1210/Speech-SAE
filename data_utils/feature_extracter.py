@@ -14,13 +14,15 @@ from torch.utils.data import DataLoader
 from SoundCodec import codec
 from SoundCodec.base_codec.general import save_audio
 
-from data_utils.dataset import BaseDataset, LibriSpeechDataset
+from data_utils.dataset import BaseDataset, LibriSpeechDataset, DACDataset
+from data_utils.custom_codec import load_custom_codec
 from data_utils.load_feature import load_feature_from_unit_fn
 from utils.logger import setup_logger
 
 DATASET_TYPE = {
     "librispeech": LibriSpeechDataset,
     "default": BaseDataset,
+    "dac": DACDataset,
 }
 SPLITS = ["train", "validation", "test"]  # This should be aligned in data processor
 
@@ -29,6 +31,8 @@ SPLITS = ["train", "validation", "test"]  # This should be aligned in data proce
 def main(args):
 
     config = yaml.safe_load(open(args.data_config, "r"))
+    splt_index = args.split_index
+    multiprocess = args.multiprocess
     data_dir = config.get("data_dir", "data")
     output_dir = config.get("output_dir", "data")
     feature_dir = config.get("feature_dir", "codec")
@@ -47,6 +51,7 @@ def main(args):
         split: DATASET_CLASS(
             data_dir=Path(data_dir) / split,
             split=split,
+            split_index=splt_index,
         )
         for split in SPLITS
     }
@@ -68,13 +73,27 @@ def main(args):
 
     for codec_name in codec_lists:
         logger.info(f"Extracted features for codec: {codec_name}")
-        model = codec.load_codec(codec_name)
+        load_custom = codec_name not in codec.list_codec()
+        
+        if load_custom:
+            logger.warning(f"Load Codec {codec_name} from custom implementation.")
+            model = load_custom_codec(codec_name)
+        else:
+            model = codec.load_codec(codec_name)
 
         for split, data_loader in data_loaders.items():
             save_dir = Path(output_dir) / split / feature_dir / codec_name
             os.makedirs(save_dir, exist_ok=True)
-            f_codec = open(os.path.join(output_dir, split, f"codec_{codec_name}"), "w")
-            data_loader.dataset.set_sample_rate(model.sampling_rate)
+            if codec_name.startswith("dac") and multiprocess:
+                logger.info(f"Multiprocessing enabled for DAC codec {codec_name} on split {split}, with split index {splt_index}.")
+                f_codec_path = os.path.join(output_dir, split, f"split/codec_{codec_name}_{splt_index}")
+            else:
+                f_codec_path = os.path.join(output_dir, split, f"codec_{codec_name}")
+                
+            f_codec = open(f_codec_path, "w")
+            logger.info('Feature file save path: {}'.format(f_codec_path))
+                
+            data_loader.dataset.set_sample_rate(model.model.sample_rate)
 
             logger.info(
                 f"{split.capitalize()} Dataset size: {len(data_loader.dataset)}"
@@ -82,39 +101,30 @@ def main(args):
             logger.info(
                 f"Set sample rate to {data_loader.dataset.target_sample_rate} for {split} dataset."
             )
-
-            for ids, data_list in tqdm(data_loader):
-                batch_extracted = model.batch_extract_unit(data_list).to_dict()
-                original_shapes, units = [], []
-                for id, stuff_for_synth in zip(ids, batch_extracted["stuff_for_synth"]):
-                    f_codec.write(f"{id} {str(save_dir / f'{id}.pt')}\n")
-
-                    original_shape = int(
-                        np.ceil(
-                            stuff_for_synth[1]
-                            * model.model.frame_rate
-                            // model.model.sample_rate
-                        )
-                    )
-                    original_shapes.append(original_shape)
-                    units.append(stuff_for_synth[0][0][0])
+            logger.info(f"Extracting features for {split} dataset with codec {codec_name}...")
+            for ids, data_list, original_audio_shapes in tqdm(data_loader):
+                batch_extracted = model.batch_extract_unit(data_list)
+                original_shapes = [o /max(original_audio_shapes) for o in original_audio_shapes]
+                units = batch_extracted.units
 
                 features = load_feature_from_unit_fn(codec_name)(
-                    model, torch.cat(units)
+                    model, torch.stack(units)
                 )
+                original_shapes = [np.ceil(o * features.shape[1]) for o in original_shapes]
                 for id, original_shape, feature in zip(ids, original_shapes, features):
+                    f_codec.write(f"{id} {str(save_dir / f'{id}.pt')}\n")
                     futures.append(
                         executor.submit(
                             torch.save,
-                            feature[:original_shape, :].mean(dim=0).cpu(),
+                            feature[:int(original_shape), :].mean(dim=0).cpu(),
                             save_dir / f"{id}.pt",
                         )
                     )
 
             f_codec.close()
-        for future in futures:
-            future.result()
-        executor.shutdown(wait=True)
+    for future in futures:
+        future.result()
+    executor.shutdown(wait=True)
     logger.info("Finished feature extraction.")
 
 
@@ -122,6 +132,7 @@ def main(args):
 def test_load_feature(args):
 
     config = yaml.safe_load(open(args.data_config, "r"))
+    split_index = args.split_index
     data_dir = config.get("data_dir", "data")
     codec_lists = config.get("codec_lists", [])
 
@@ -201,6 +212,8 @@ if __name__ == "__main__":
         default="configs/extract_voxprofile.yaml",
         help="Config file for input audio files",
     )
+    parser.add_argument("--split_index", type=int, default=0, help="For multiprocessing of DAC")
+    parser.add_argument("--multiprocess", action="store_true", default=False, help="Whether to multiprocess feature extraction for DAC")
     args = parser.parse_args()
 
     main(args)

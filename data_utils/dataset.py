@@ -11,6 +11,7 @@ import torchaudio
 import numpy as np
 import torch
 
+from audiotools import AudioSignal
 
 class BaseDataset(Dataset):
 
@@ -55,6 +56,7 @@ class BaseDataset(Dataset):
         # batch: list of dicts from __getitem__
         data_list = []
         ids = []
+        original_shapes = []
 
         for item in batch:
             ids.append(item["index"])
@@ -73,9 +75,33 @@ class BaseDataset(Dataset):
                     }
                 }
             )
+            original_shapes.append(wav_t.shape[-1])
 
-        return ids, data_list
+        return ids, data_list, original_shapes
 
+class DACDataset(BaseDataset):
+    
+    def __init__(
+        self,
+        data_dir: str,
+        split_index: int = 0,
+        **kwargs,
+    ):
+        super().__init__(data_dir, **kwargs)
+        self.split_index = split_index
+        self.index = []
+        self.wav_paths = {}
+        with open(os.path.join(self.data_dir, f"split/index_{self.split_index}"), "r") as f_index:
+            index_lines = f_index.readlines()
+            self.index = sorted([line.strip().split()[0] for line in index_lines])
+
+        with open(os.path.join(self.data_dir, f"split/wav_{self.split_index}"), "r") as f_wav:
+            wav_lines = f_wav.readlines()
+
+            for line in wav_lines:
+                index, wav_path = line.strip().split()
+                self.wav_paths[index] = wav_path
+        
 
 class LibriSpeechDataset(BaseDataset):
 
@@ -167,6 +193,7 @@ class SAEDataset(Dataset):
         with open(codec_file, "r") as f_codec:
             codec_lines = f_codec.readlines()
             self.codec_paths, self.index = {}, []
+            
             for line in codec_lines:
                 index, codec_path = line.strip().split()
                 self.codec_paths[index] = codec_path
@@ -196,7 +223,93 @@ class SAEDataset(Dataset):
         batch_emb = torch.cat(embs, dim=0)
 
         return batch_emb
+    
+    def collate_fn_with_ids(self, batch):
+        embs, ids = [], []
+        for item in batch:
+            emb = torch.load(item["codec_path"])  # (1, CODEBOOK_SIZE, T)
+            if emb.dim() == 1:
+                emb = emb.unsqueeze(0)
+            embs.append(emb)  # (1, D) average over time
+            ids.append(item["index"])
 
+        # Concat into batch tensor: (B, D)
+        batch_emb = torch.cat(embs, dim=0)
+
+        return batch_emb, ids
+    
+class SAEPackDataset(Dataset):
+    def __init__(
+        self,
+        data_dir: str,
+        codec_name: str = "encodec_24k_6bps",
+        logger=None,
+        return_ids=False,
+        **kwargs,
+    ):
+        self.codec_name = codec_name
+        self.logger = logger
+        self.data_dir = data_dir
+        self.return_ids = return_ids
+        codec_file = os.path.join(self.data_dir, f"codec/{codec_name}/packed_data.pt")
+        self.logger.info(f"Loading codec embedding from {codec_file }")
+        self.logger.info(f"return_ids: {self.return_ids}")
+        data = torch.load(codec_file, map_location="cpu")
+        self.index = data["ids"]
+        self.codecs = data["data_list"]
+        
+        metadata = data["meta"]
+        self.logger.info(f"Loaded metadata: {metadata}")
+        
+
+    def __len__(self):
+        return len(self.index)
+
+    def __getitem__(self, idx):
+        if self.return_ids:
+            return self.codecs[idx], self.index[idx] 
+        else:
+            return self.codecs[idx]
+
+# class AccentRegressionDataset(SAEDataset):
+    
+#     def __init__(
+#         self,
+#         data_dir: str,
+#         codec_name: str = "encodec_24k_6bps",
+#         logger=None,
+#         **kwargs,
+#     ):
+#         super().__init__(data_dir, codec_name, logger, **kwargs)
+#         accent_file = os.path.join(self.data_dir, f"attr_accent")
+#         self.logger.info(f"Loading accent labels from {accent_file}")
+#         self.eng_accent = set(['English', 'Scottish', 'Welsh', 'Northern Irish'])
+#         with open(accent_file, "r") as f_accent:
+#             accent_lines = f_accent.readlines()
+#             self.accents = {}
+#             for line in accent_lines:
+#                 index, accent = line.strip().split(maxsplit=1)
+#                 if accent == "North America":
+#                     self.accents[index] = 0
+#                 elif accent in self.eng_accent:
+#                     self.accents[index] = 1
+#                 else:
+#                     raise ValueError(f"Unknown accent: {accent}")
+    
+#     def collate_fn(self, batch):
+#         ids, embs, accent = [], [], []
+#         for item in batch:
+#             emb = torch.load(item["codec_path"])  # (1, CODEBOOK_SIZE, T)
+#             if emb.dim() == 1:
+#                 emb = emb.unsqueeze(0)
+#             embs.append(emb)  # (1, D) average over time
+#             accent.append(self.accents[item["index"]])
+#             ids.append(item["index"])
+
+#         # Concat into batch tensor: (B, D)
+#         batch_emb = torch.cat(embs, dim=0)
+
+#         return batch_emb, torch.tensor(accent, dtype=torch.float32), ids
 
 def download_commonaccent():
     from datasets import load_dataset

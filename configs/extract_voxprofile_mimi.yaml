@@ -1,0 +1,9 @@
+data_dir: data/voxprofile
+output_dir: data_debug/voxprofile
+feature_dir: codec
+dataset_type: default
+codec_lists:
+- mimi
+
+batch_size: 32
+
