@@ -1,6 +1,6 @@
 # Speech-SAE
 
-This project is on the interpretability of ASR systems (like Whisper). We aim to localize speech features such as age, gender, and accent in ASR systems. Novel mechanistic interpretability tools like sparse autoencoders will be used. Then, we aim to steer those features. 
+This project studies the interpretability of neural audio codecs (NACs) in speech systems. In particular, we focus on how accent information is encoded in dense NAC representations and use sparse autoencoders (SAEs) to decompose them into sparse, interpretable activations. This work builds on top of Codec-SUPERB and uses a PyTorch implementation of top-k SAEs. We further quantify task-level interpretability across multiple NAC models and SAE configurations, and analyze whether accent is represented more in activation magnitudes or activation positions. Our goal is to better understand NAC representations and support more interpretable speech applications.
 
 ## Install
 ```
