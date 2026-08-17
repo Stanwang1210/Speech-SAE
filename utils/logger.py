@@ -1,6 +1,8 @@
 import os
 import logging
 import datetime
+import json
+import copy
 from pathlib import Path
 from logging import FileHandler
 from zoneinfo import ZoneInfo
@@ -65,9 +67,21 @@ class CurveLogger:
         self.register_key = set()
 
     def register(self, key):
+        if key in self.register_key:
+            return
         self.register_key.add(key)
         self.record_dict[key] = []
-
+    
+    def save(self):
+        with open(self.expdir / "record_dict.json", "w") as f:
+            json.dump(self.record_dict, f, indent=4)
+                
+    def load(self):
+        with open(self.expdir / "record_dict.json", "r") as f:
+            self.record_dict = json.load(f)
+            
+        self.register_key = set(self.record_dict.keys())
+    
     def get_xlabel(self, key):
 
         if "train" in key:
@@ -92,7 +106,7 @@ class CurveLogger:
             plt.plot(self.record_dict[key], label=key)
             plt.xlabel(self.get_xlabel(key))
             plt.ylabel(key)
-            plt.ylim((0, 0.5))
+            plt.ylim((0, 1.0))
             plt.title(f"{key}")
             plt.grid()
             plt.savefig(self.expdir / f"{key}.png")

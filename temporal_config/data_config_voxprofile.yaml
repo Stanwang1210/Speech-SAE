@@ -1,0 +1,21 @@
+data_dir: /data2/shihheng/Speech-SAE/SAE_DATA/arts-eval
+output_dir: data/voxprofile
+processor_type: voxprofile
+
+attributes: 
+  - text
+  - accent
+  - age
+  - gender
+
+select_accents:
+  - "North America"
+  - "English"
+  - "Welsh"
+  - "Scottish"
+  - "Northern Irish"
+  - "Southern Asia"
+
+
+
+

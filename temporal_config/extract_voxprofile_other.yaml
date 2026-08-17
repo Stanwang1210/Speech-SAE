@@ -1,0 +1,10 @@
+data_dir: data/voxprofile_other
+output_dir: data/voxprofile_other
+feature_dir: codec_temporal 
+dataset_type: default
+codec_lists:
+- encodec_24k_12bps
+-
+
+batch_size: 32
+

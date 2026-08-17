@@ -1,9 +1,9 @@
-data_dir=data/voxprofile_other
-exp_dir=exp/voxprofile_accent_other
+data_dir=data/voxprofile
+exp_dir=exp/voxprofile_accent
 cuda_idx=1
 
-for codec_name in "mimi" "dac_24k" "speech_tokenizer_16k" "encodec_24k_6bps" "encodec_24k_12bps" "encodec_24k_1_5bps"; do 
-# for codec_name in "encodec_24k_1_5bps"; do 
+# for codec_name in "mimi" "dac_24k" "speech_tokenizer_16k" "encodec_24k_6bps" ; do 
+for codec_name in "mimi" ; do 
 
     if [[ "${codec_name}" == "encodec_24k_6bps" || "${codec_name}" == "encodec_24k_12bps" || "${codec_name}" == "encodec_24k_1_5bps" ]]; then
         d_model=128
@@ -16,30 +16,26 @@ for codec_name in "mimi" "dac_24k" "speech_tokenizer_16k" "encodec_24k_6bps" "en
         exit 1
     fi
 
-    # n_latents=($((d_model * 10)) )
-    n_latents=($((d_model * 2)) $((d_model * 5)) $((d_model * 10)) $((d_model * 20)))
-    for n_latent in "${n_latents[@]}"; do
+    # n_latents=($((d_model * 2)) $((d_model * 5)) $((d_model * 10)) $((d_model * 20)))
+    # k_list=($((d_model / 2)) $((d_model / 4)) $((d_model / 10)) $((d_model / 20)))
+    n_latent=$((d_model * 10)) 
+    k=$((d_model / 10))
 
-        k_list=($((d_model / 2)) $((d_model / 4)) $((d_model / 10)) $((d_model / 20)))
-        for k in "${k_list[@]}"; do
 
-            act_dir="${exp_dir}/${codec_name}_nlatent${n_latent}_k${k}/activations/test"
-            if [ -d "${act_dir}" ]; then
-                echo "Skipping existing run: ${act_dir}"
-                continue
-            fi
-            echo "Training SAE with n_latent=${n_latent} and k=${k}, using codec ${codec_name} on CUDA device ${cuda_idx}"
-            CUDA_VISIBLE_DEVICES=${cuda_idx} python -m src.train \
-                --data_dir ${data_dir} \
-                --codec_name ${codec_name} \
-                --exp_dir ${exp_dir} \
-                --n_latent ${n_latent} \
-                --k ${k} \
-                --train_config configs/train_sae_voxprofile.yaml 
-        done
-        # echo "Waiting all jobs for codec ${codec_name}, n_latent ${n_latent}, to finish..."
-        # wait
-    done
-    echo "All jobs for codec ${codec_name} finished."
+    act_dir="${exp_dir}/${codec_name}_nlatent${n_latent}_k${k}/activations/test"
+    if [ -d "${act_dir}" ]; then
+        echo "Skipping existing run: ${act_dir}"
+        continue
+    fi
+    echo "Training SAE with n_latent=${n_latent} and k=${k}, using codec ${codec_name} on CUDA device ${cuda_idx}"
+    CUDA_VISIBLE_DEVICES=${cuda_idx} python -m src.train \
+        --data_dir ${data_dir} \
+        --codec_name ${codec_name} \
+        --exp_dir ${exp_dir} \
+        --n_latent ${n_latent} \
+        --k ${k} \
+        --train_config temporal_config/train_sae_voxprofile_${codec_name}.yaml &
+
+    cuda_idx=$(( (cuda_idx + 1) % 4 ))  # Cycle through CUDA devices 0-3
 
 done

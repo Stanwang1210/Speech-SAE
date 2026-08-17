@@ -14,6 +14,7 @@ class MimiCodecWrapper:
         self.model.sample_rate = self.model.config.sampling_rate
         self.model.frame_rate = self.model.config._frame_rate
         self.model.d_model = self.model.config.hidden_size
+        
     def batch_extract_unit(self, data_list):
         raw_audio_list = [data["audio"]["array"] for data in data_list]
         inputs = self.feature_extractor(raw_audio=raw_audio_list, sampling_rate=self.feature_extractor.sampling_rate, return_tensors="pt")

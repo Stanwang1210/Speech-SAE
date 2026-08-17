@@ -142,6 +142,10 @@ class VoxProfileAccentDataProcessor:
                         attr_value = d[2]
                         if attr_value == "":
                             attr_value = "unknown"
+                    elif attr == "text":
+                        attr_value = d[3]
+                    elif attr == "age":
+                        attr_value = d[4]
                     elif attr == "gender":
                         attr_value = d[5]
                     elif attr == "accent":

@@ -1,0 +1,9 @@
+data_dir: data/voxprofile_other
+output_dir: data/voxprofile_other
+feature_dir: codec_temporal 
+dataset_type: dac
+codec_lists:
+- dac_24k
+
+batch_size: 1
+

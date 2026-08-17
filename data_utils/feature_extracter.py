@@ -1,4 +1,6 @@
 import os
+import sys
+import shlex
 from typing import List
 from pathlib import Path
 import argparse
@@ -41,7 +43,8 @@ def main(args):
     batch_size = config.get("batch_size", 1)
 
     logger = setup_logger(log_dir=output_dir, log_file="extract_feature.log")
-
+    launch_cmd = "python " + " ".join(shlex.quote(arg) for arg in sys.argv)
+    logger.info(f"Launch command: {launch_cmd}")
     logger.info(f"Data config file: {args.data_config}")
     logger.info(f"Loaded config: {config}")
 
@@ -61,7 +64,7 @@ def main(args):
             datasets[split],
             batch_size=batch_size,
             shuffle=False,
-            num_workers=32,
+            num_workers=8,
             pin_memory=False,
             collate_fn=datasets[split].collate_fn,
         )
@@ -86,9 +89,9 @@ def main(args):
             os.makedirs(save_dir, exist_ok=True)
             if codec_name.startswith("dac") and multiprocess:
                 logger.info(f"Multiprocessing enabled for DAC codec {codec_name} on split {split}, with split index {splt_index}.")
-                f_codec_path = os.path.join(output_dir, split, f"split/codec_{codec_name}_{splt_index}")
+                f_codec_path = os.path.join(output_dir, split, f"split/{feature_dir}_{codec_name}_{splt_index}")
             else:
-                f_codec_path = os.path.join(output_dir, split, f"codec_{codec_name}")
+                f_codec_path = os.path.join(output_dir, split, f"{feature_dir}_{codec_name}")
                 
             f_codec = open(f_codec_path, "w")
             logger.info('Feature file save path: {}'.format(f_codec_path))
@@ -104,7 +107,7 @@ def main(args):
             logger.info(f"Extracting features for {split} dataset with codec {codec_name}...")
             for ids, data_list, original_audio_shapes in tqdm(data_loader):
                 batch_extracted = model.batch_extract_unit(data_list)
-                original_shapes = [o /max(original_audio_shapes) for o in original_audio_shapes]
+                original_shapes = [o / max(original_audio_shapes) for o in original_audio_shapes]
                 units = batch_extracted.units
 
                 features = load_feature_from_unit_fn(codec_name)(
@@ -116,12 +119,13 @@ def main(args):
                     futures.append(
                         executor.submit(
                             torch.save,
-                            feature[:int(original_shape), :].mean(dim=0).cpu(),
+                            feature[:int(original_shape), :].cpu(),
                             save_dir / f"{id}.pt",
                         )
                     )
 
             f_codec.close()
+
     for future in futures:
         future.result()
     executor.shutdown(wait=True)

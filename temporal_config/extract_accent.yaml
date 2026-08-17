@@ -1,0 +1,9 @@
+data_dir: data/rule_based
+output_dir: data/rule_based
+feature_dir: codec_temporal 
+dataset_type: default
+codec_lists:
+- encodec_24k_12bps
+
+batch_size: 32
+

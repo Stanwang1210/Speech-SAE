@@ -14,7 +14,10 @@
 
 
 import os
+import shlex
+import sys
 from dataclasses import dataclass
+from functools import partial
 from typing import Callable, Iterable, Iterator
 import argparse
 from pathlib import Path
@@ -37,7 +40,8 @@ from contextlib import contextmanager
 from SoundCodec import codec
 from sparse_autoencoder.kernels import mse, normalized_mse
 
-from data_utils.dataset import SAEDataset, SAEPackDataset
+from data_utils.dataset import SAEDataset, SAEPackDataset, TemporalSAEDataset, TemporalSAEShardDataset
+from data_utils.load_feature import load_feature_from_unit_fn
 from utils.logger import setup_logger, CurveLogger
 from utils.codec_dimension import CodecDimension
 from data_utils.custom_codec import load_custom_codec
@@ -49,6 +53,46 @@ from src.sae_model import (
 
 
 d_model_table = CodecDimension()
+
+
+def collate_packed_batch(batch, codec_name, discrete_input=False, return_ids=False):
+    """Concatenate variable-length packed features or units without padding."""
+    if return_ids:
+        values, ids = zip(*batch)
+    else:
+        values = batch
+
+    time_dim = 0 if not discrete_input or codec_name.startswith("dac") else -1
+    lengths = [value.shape[time_dim] for value in values]
+    flat_batch = torch.cat(values, dim=time_dim)
+    
+    
+
+    # Unit decoders expect a batch dimension. All items are concatenated into
+    # one sequence so decoding still requires only one codec forward pass.
+    if discrete_input:
+        flat_batch = flat_batch.unsqueeze(0)
+
+    if not return_ids:
+        return flat_batch
+
+    flat_ids = [item_id for item_id, length in zip(ids, lengths) for _ in range(length)]
+    return flat_batch, flat_ids
+
+
+def prepare_acts_batch(batch, codec_model=None, feature_from_unit_fn=None):
+    batch = batch.cuda(non_blocking=True)
+    if feature_from_unit_fn is None:
+        return batch.contiguous()
+
+    features = feature_from_unit_fn(codec_model, batch)
+    if features.dim() != 3 or features.shape[0] != 1:
+        raise ValueError(
+            "Expected decoded discrete units to have shape [1, T, D], "
+            f"but got {tuple(features.shape)}"
+        )
+    return features.squeeze(0).contiguous()
+
 
 def sharded_grad_norm(autoencoder, exclude=None):
     if exclude is None:
@@ -95,16 +139,19 @@ def training_loop_(
     auxk_coef,
     clip_grad=None,
     logger=None,
+    codec_model=None,
+    feature_from_unit_fn=None,
 ):
     sae_model.train()
     if logger is None:
         logger = CurveLogger(expdir="expdir_dummy")
 
 
-    for i, flat_acts_train_batch in enumerate(train_acts_iter):
-        if flat_acts_train_batch.dim() == 3 and flat_acts_train_batch.shape[1] == 1:
-            flat_acts_train_batch = flat_acts_train_batch.squeeze(1)
-        recons, info = sae_model(flat_acts_train_batch.cuda())
+    for i, flat_acts_train_batch in tqdm(enumerate(train_acts_iter), total=len(train_acts_iter)):
+        flat_acts_train_batch = prepare_acts_batch(
+            flat_acts_train_batch, codec_model, feature_from_unit_fn
+        )
+        recons, info = sae_model(flat_acts_train_batch)
         recons_loss, auxk_loss = loss_fn(
             sae_model,
             flat_acts_train_batch,
@@ -131,6 +178,8 @@ def validation_loop_(
     loss_fn,
     auxk_coef,
     logger=None,
+    codec_model=None,
+    feature_from_unit_fn=None,
 ):
 
     sae_model.eval()
@@ -140,10 +189,10 @@ def validation_loop_(
     losses, length = [], 0
     for i, flat_acts_valid_batch in enumerate(valid_acts_iter):
 
-        if flat_acts_valid_batch.dim() == 3 and flat_acts_valid_batch.shape[1] == 1:
-            flat_acts_valid_batch = flat_acts_valid_batch.squeeze(1)
-
-        recons, info = sae_model(flat_acts_valid_batch.cuda())
+        flat_acts_valid_batch = prepare_acts_batch(
+            flat_acts_valid_batch, codec_model, feature_from_unit_fn
+        )
+        recons, info = sae_model(flat_acts_valid_batch)
         recons_loss, auxk_loss = loss_fn(
             sae_model,
             flat_acts_valid_batch,
@@ -178,8 +227,10 @@ def main(args):
     config = yaml.safe_load(open(args.train_config, "r"))
     do_test_only = args.do_test_only
     data_dir = args.data_dir
+    feature_dir = args.feature_dir
     exp_dir = args.exp_dir
     codec_name = args.codec_name
+    discrete_input = args.discrete_input
     n_latent = int(args.n_latent)
     k = int(args.k)
 
@@ -189,6 +240,8 @@ def main(args):
     else:
         logger = setup_logger(log_dir=exp_dir, log_file="train.log")
 
+    launch_cmd = "python " + " ".join(shlex.quote(arg) for arg in sys.argv)
+    logger.info(f"Launch command: {launch_cmd}")
     logger.info(f"Train config file: {args.train_config}")
     logger.info("Args:------------------------------------")
     for key, value in vars(args).items():
@@ -220,16 +273,28 @@ def main(args):
     logger.info(f"  dead_toks_threshold: {dead_toks_threshold}")
     logger.info(f"  save_interval: {save_interval}")
 
+    codec_model = None
+    feature_from_unit = None
+    if discrete_input:
+        feature_from_unit = load_feature_from_unit_fn(codec_name)
+        if codec_name in codec.list_codec():
+            codec_model = codec.load_codec(codec_name)
+        else:
+            codec_model = load_custom_codec(codec_name)
+        codec_model.model.eval()
+        logger.info("Discrete input enabled; codec units will be decoded on the fly.")
+
     checkpoint_dir_path = exp_dir / "checkpoints"
     activation_dir_path = exp_dir / "activations"
     os.makedirs(checkpoint_dir_path, exist_ok=True)
     os.makedirs(activation_dir_path, exist_ok=True)
     checkpoint_path = checkpoint_dir_path / "best_model.pt"
+    training_checkpoint_path = checkpoint_dir_path / "training_checkpoint.pt"
     model_config_path = checkpoint_dir_path / "model_config.json"
     if do_test_only:
-        SPLITS = ["logistic_train", "test"]
+        SPLITS = ["test"]
     else:
-        SPLITS = ["train", "logistic_train", "sae_validation", "test"]
+        SPLITS = ["train", "validation", "test"]
         json.dump(
             {
                 "n_latent": n_latent,
@@ -241,12 +306,14 @@ def main(args):
             open(model_config_path, "w"),
         )
 
+    dataset_class = SAEPackDataset
     datasets = {
-        split: SAEPackDataset(
+        split: dataset_class(
             data_dir=Path(data_dir) / split,
+            feature_dir=feature_dir,
             codec_name=codec_name,
             logger=logger,
-            return_ids=split in ["logistic_train", "test"],
+            return_ids=split in ["test"],
         )
         for split in SPLITS
     }
@@ -254,9 +321,17 @@ def main(args):
         split: DataLoader(
             datasets[split],
             batch_size=batch_size,
-            shuffle=True,
-            num_workers=0,
+            shuffle=False,
+            num_workers=8,
+            prefetch_factor=2,
             pin_memory=True,
+            persistent_workers=True,
+            collate_fn=partial(
+                collate_packed_batch,
+                codec_name=codec_name,
+                discrete_input=discrete_input,
+                return_ids=split in ["logistic_train", "test"],
+            ),
         )
         for split in SPLITS
     }
@@ -273,9 +348,25 @@ def main(args):
         opt = torch.optim.Adam(sae_model.parameters(), lr=lr, eps=eps, fused=True)
         curve_logger = CurveLogger(expdir=exp_dir / "curves")
         best_valid_loss, best_model, best_epoch = float("inf"), None, 0
+        start_epoch = 0
+
+        if Path(training_checkpoint_path).exists() :
+            resume_state = torch.load(training_checkpoint_path, map_location="cpu")
+            sae_model.load_state_dict(resume_state["model_state_dict"])
+            opt.load_state_dict(resume_state["optimizer_state_dict"])
+            start_epoch = resume_state["epoch"] + 1
+            best_valid_loss = resume_state["best_valid_loss"]
+            best_epoch = resume_state["best_epoch"]
+            best_model = resume_state["best_model_state_dict"]
+            logger.info(
+                f"Resumed training from {training_checkpoint_path} at epoch {start_epoch}"
+            )
+            curve_logger.load()
+            
+
         logger.info(f"Starting training !!")
-        pbar = trange(epoch)
-        for epoch in pbar:
+        pbar = trange(start_epoch, epoch, initial=start_epoch, total=epoch)
+        for current_epoch in pbar:
             training_loop_(
                 sae_model,
                 data_loaders["train"],
@@ -284,41 +375,75 @@ def main(args):
                 auxk_coef=auxk_coef,
                 clip_grad=clip_grad,
                 logger=curve_logger,
+                codec_model=codec_model,
+                feature_from_unit_fn=feature_from_unit,
             )
 
             valid_loss = validation_loop_(
                 sae_model,
-                data_loaders["sae_validation"],
+                data_loaders["validation"],
                 compute_sae_loss,
                 auxk_coef=auxk_coef,
                 logger=curve_logger,
+                codec_model=codec_model,
+                feature_from_unit_fn=feature_from_unit,
             )
             pbar.set_description(f"Valid Loss = {valid_loss:.4f}")
             if valid_loss < best_valid_loss:
                 best_valid_loss = valid_loss
-                best_epoch = epoch
+                best_epoch = current_epoch
                 best_model = {
                     k: v.detach().cpu().clone()
                     for k, v in sae_model.state_dict().items()
                 }
             curve_logger.draw()
 
-            if (epoch + 1) % save_interval == 0:
+            if (current_epoch + 1) % save_interval == 0 or current_epoch + 1 == epoch:
                 torch.save(best_model, checkpoint_path)
-                logger.info(
-                    f"New best model saved with valid loss {best_valid_loss:.4f} at epoch {best_epoch}"
+                torch.save(
+                    {
+                        "epoch": current_epoch,
+                        "model_state_dict": sae_model.state_dict(),
+                        "optimizer_state_dict": opt.state_dict(),
+                        "best_valid_loss": best_valid_loss,
+                        "best_epoch": best_epoch,
+                        "best_model_state_dict": best_model,
+                    },
+                    training_checkpoint_path,
                 )
+                logger.info(
+                    f"Checkpoint saved with valid loss {best_valid_loss:.4f}; "
+                    f"best epoch is {best_epoch}"
+                )
+                curve_logger.save()
         logger.info(f"Training finished !!")
 
     logger.info(f"Start testing phase !!")
     
-    for split in ['logistic_train', 'test']:
+    for split in ['test']:
         
-        testing(activation_dir_path / split, checkpoint_path, data_loaders[split], model_config_path, logger)
+        testing(
+            activation_dir_path / split,
+            checkpoint_path,
+            data_loaders[split],
+            model_config_path,
+            logger,
+            codec_model=codec_model,
+            feature_from_unit_fn=feature_from_unit,
+        )
 
     logger.info(f"Testing finished !!")
+
 @torch.no_grad()
-def testing(activation_dir_path, best_model_path, test_loader, model_config_path, logger):
+def testing(
+    activation_dir_path,
+    best_model_path,
+    test_loader,
+    model_config_path,
+    logger,
+    codec_model=None,
+    feature_from_unit_fn=None,
+):
     model_config = json.load(open(model_config_path, "r"))
     sae_model = FastAutoencoder(
         n_latent=model_config["n_latent"],
@@ -334,9 +459,10 @@ def testing(activation_dir_path, best_model_path, test_loader, model_config_path
     activation_dir_path.mkdir(exist_ok=True)
     all_inds, all_vals, all_ids = [], [], []
     for i, (flat_acts_test_batch, ids) in enumerate(test_loader):
-        if flat_acts_test_batch.dim() == 3 and flat_acts_test_batch.shape[1] == 1:
-            flat_acts_test_batch = flat_acts_test_batch.squeeze(1)
-        inds, vals = sae_model.inference(flat_acts_test_batch.cuda())
+        flat_acts_test_batch = prepare_acts_batch(
+            flat_acts_test_batch, codec_model, feature_from_unit_fn
+        )
+        inds, vals = sae_model.inference(flat_acts_test_batch)
         all_ids.append(ids)
         all_vals.append(vals.cpu().numpy()) 
         all_inds.append(inds.cpu().numpy())
@@ -375,10 +501,25 @@ if __name__ == "__main__":
         action="store_true",
     )
     parser.add_argument("--data_dir", type=str, required=True)
+    parser.add_argument("--feature_dir", type=str, default='codec')
+    parser.add_argument(
+        "--discrete_input",
+        action="store_true",
+        help="Decode packed discrete codec units to continuous features on the fly.",
+    )
     parser.add_argument("--codec_name", type=str, required=True)
     parser.add_argument("--exp_dir", type=str, required=True)
     parser.add_argument("--n_latent", type=int, required=True)
     parser.add_argument("--k", type=int, required=True)
+    parser.add_argument(
+        "--resume_from_checkpoint",
+        type=Path,
+        default=None,
+        help=(
+            "Resume from a training_checkpoint.pt file, or initialize from a "
+            "weights-only best_model.pt file."
+        ),
+    )
     args = parser.parse_args()
 
     main(args)

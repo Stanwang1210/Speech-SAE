@@ -1,6 +1,7 @@
 import os
-
-split_num = 16
+import sys
+split_num = int(sys.argv[1])
+data_root_dir = sys.argv[2]
 
 
 def split_file_to_last(src_path: str, out_prefix: str, split_num: int):
@@ -24,7 +25,7 @@ def split_file_to_last(src_path: str, out_prefix: str, split_num: int):
 
 
 for split in ["train", "validation", "test"]:
-    data_dir = f"data/voxprofile_other/{split}"
+    data_dir = f"{data_root_dir}/{split}"
     output_dir = f"{data_dir}/split"
     os.makedirs(output_dir, exist_ok=True)
 

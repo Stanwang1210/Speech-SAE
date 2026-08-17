@@ -1,0 +1,11 @@
+data_dir: data/voxprofile
+output_dir: data/voxprofile
+feature_dir: codec_temporal_code 
+dataset_type: default
+codec_lists: 
+- encodec_24k_6bps
+- mimi
+- speech_tokenizer_16k
+
+batch_size: 32
+
